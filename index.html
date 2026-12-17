@@ -12,35 +12,51 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; min-height:100vh; background:var(--bg); color:var(--ink); font:17px/1.3 ui-rounded,-apple-system,system-ui,sans-serif; padding:max(24px,env(safe-area-inset-top)) 20px 24px; }
   h1 { margin:0; font-size:48px; font-weight:800; }
+  .date { opacity:.7; margin:0 0 4px; text-transform:capitalize; }
   .sub { opacity:.7; margin:4px 0 24px; }
   button { display:flex; align-items:center; gap:14px; width:100%; height:72px; margin-bottom:12px; padding:0 20px; border:0; border-radius:36px; background:var(--well); color:var(--ink); font:inherit; font-size:20px; font-weight:600; text-align:left; }
   button .dot { width:32px; height:32px; border-radius:50%; border:3px solid var(--acc); flex:none; display:grid; place-items:center; font-size:20px; color:var(--bg); }
   button.on { background:var(--acc); color:var(--bg); }
   button.on .dot { background:var(--bg); color:var(--acc); border-color:var(--bg); }
   button .st { margin-left:auto; font-size:15px; font-weight:400; opacity:.75; }
+  .hist { margin-top:28px; }
+  .hist .row { display:flex; gap:6px; margin-top:10px; }
+  .hist i { flex:1; aspect-ratio:1; border-radius:50%; background:rgba(215,182,255,.25); }
+  .hist i.full { background:var(--acc); }
+  .hist i.part { background:rgba(215,182,255,.6); }
+  .hist i.now { outline:2px solid var(--ink); outline-offset:2px; }
 </style>
 </head>
 <body>
+<div class="date" id="date"></div>
 <h1 id="count"></h1>
 <div class="sub">выпито сегодня</div>
 <div id="list"></div>
+<div class="hist"><div id="streak"></div><div class="row" id="hist"></div></div>
 <script>
 // Список таблеток: меняй названия здесь (id не трогай, чтобы отметки сохранились)
 const PILLS = [{ id: "diss", name: "Таблетка" }, { id: "om3", name: "Омега-3" }, { id: "crea", name: "Креатин" }];
-// день меняется в 4:00 утра
-const today = () => { const d = new Date(Date.now() - 4 * 3600000); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); };
-const load = () => { try { const s = JSON.parse(localStorage.pills); return s.day === today() ? s.done : []; } catch { return []; } };
-let done = load();
-const save = () => localStorage.pills = JSON.stringify({ day: today(), done });
+const dayKey = d => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+const back = n => new Date(Date.now() - 4 * 3600000 - n * 86400000);   // день меняется в 4:00
+const store = () => { try { return JSON.parse(localStorage.pills) || {}; } catch { return {}; } };
+// день = { id таблетки: "ЧЧ:ММ" когда нажали }. Старый формат (список id) тоже читается
+const dayOf = n => { const v = (store().days || {})[dayKey(back(n))] || {}; return Array.isArray(v) ? Object.fromEntries(v.map(id => [id, ""])) : v; };
+const save = day => { const s = store(); s.days = { ...(s.days || {}), [dayKey(back(0))]: day }; localStorage.pills = JSON.stringify(s); };
+const clock = () => new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 function draw() {
-  done = load();
-  document.getElementById("count").textContent = done.length + " из " + PILLS.length;
+  const day = dayOf(0), ids = PILLS.map(p => p.id), n = ids.filter(id => id in day).length;
+  document.getElementById("date").textContent = back(0).toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+  document.getElementById("count").textContent = n + " из " + PILLS.length;
+  const frac = k => ids.filter(id => id in dayOf(k)).length / ids.length;
+  let streak = 0; for (let k = frac(0) === 1 ? 0 : 1; frac(k) === 1 && k < 400; k++) streak++;
+  document.getElementById("streak").textContent = streak ? "Подряд всё выпито: " + streak + " дн." : "Выпей всё сегодня, чтобы начать серию";
+  document.getElementById("hist").innerHTML = Array.from({ length: 14 }, (_, i) => { const k = 13 - i, f = frac(k); return '<i class="' + (f === 1 ? "full" : f > 0 ? "part" : "") + (k === 0 ? " now" : "") + '"></i>'; }).join("");
   const list = document.getElementById("list"); list.innerHTML = "";
   for (const p of PILLS) {
-    const on = done.includes(p.id), b = document.createElement("button");
+    const on = p.id in day, b = document.createElement("button");
     b.className = on ? "on" : "";
-    b.innerHTML = '<span class="dot">' + (on ? "✓" : "") + '</span>' + p.name + '<span class="st">' + (on ? "выпил" : "не выпил") + '</span>';
-    b.onclick = () => { done = load(); done = on ? done.filter(x => x !== p.id) : [...done, p.id]; save(); draw(); };
+    b.innerHTML = '<span class="dot">' + (on ? "✓" : "") + '</span>' + p.name + '<span class="st">' + (on ? "выпил" + (day[p.id] ? " в " + day[p.id] : "") : "не выпил") + '</span>';
+    b.onclick = () => { const d = { ...dayOf(0) }; if (on) delete d[p.id]; else d[p.id] = clock(); save(d); draw(); };
     list.appendChild(b);
   }
 }
